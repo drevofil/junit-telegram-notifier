@@ -1,65 +1,73 @@
-# Autotest Telegram Notifier
+# Telegram-уведомления по результатам тестов
 
-Docker-образ с Python-скриптом для отправки уведомлений о результатах автотестов в Telegram. Открытый проект для интеграции с любой CI/CD системой.
+Простой скрипт для отправки в Telegram сводки по результатам тестов. Работает с **JUnit XML** отчётами — парсит файлы, считает статистику и формирует сообщение.
 
-## 📦 Contains
+## Что входит
 
-- `notify_telegram.py` — основной скрипт
-- `Dockerfile` — сборка образа `autotest-notifier:latest`
-- `metadata.conf` — метаданные образа для CI (опционально)
+- `notify_telegram.py` — основной скрипт, всё работает из одного файла
+- `Dockerfile` — для сборки контейнера
+- `.gitignore` — соответствующие исключения
 
-## 🚀 Usage
+## Как использовать
 
-### Локальный запуск (разработка)
+### Быстрый старт
+
+Установите зависимость:
 
 ```bash
-# Установите зависимости
 pip install requests
+```
 
-# Сухой прогон (dry-run) — посмотреть, что будет отправлено
+Запуск в режиме проверки (сообщение не отправляется):
+
+```bash
 python3 notify_telegram.py \
   --junit-dir ./artifacts \
-  --telegram-token "$TELEGRAM_BOT_TOKEN" \
-  --telegram-chat "$TELEGRAM_CHAT_ID" \
-  --pipeline-url "$CI_PIPELINE_URL" \
+  --telegram-token "ВАШ_ТОКЕН_БОТА" \
+  --telegram-chat "ИД_ЧАТА" \
+  --pipeline-url "https://ci.example.com/pipeline/123" \
   --env "Development" \
   --dry-run
+```
 
-# Фактическая отправка
+Реальная отправка:
+
+```bash
 python3 notify_telegram.py \
   --junit-dir ./artifacts \
-  --telegram-token "$TELEGRAM_BOT_TOKEN" \
-  --telegram-chat "$TELEGRAM_CHAT_ID" \
-  --pipeline-url "$CI_PIPELINE_URL" \
+  --telegram-token "ВАШ_ТОКЕН_БОТА" \
+  --telegram-chat "ИД_ЧАТА" \
+  --pipeline-url "https://ci.example.com/pipeline/123" \
   --env "Production"
 ```
 
-### В GitLab CI/CD
+### Интеграция с CI/CD
+
+**GitLab CI/CD**
 
 ```yaml
-notify:autotest:
+notify:tests:
   stage: deploy
-  image: docker.io/yourusername/autotest-notifier:latest  # или используйте кастомный образ
+  image: autotest-notifier:latest  # или собственный образ
   needs:
     - run:tests
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" ||
-          $CI_COMMIT_BRANCH == "main" ||
-          $CI_PIPELINE_SOURCE == "schedule"
+          $CI_COMMIT_BRANCH == "main"
   script:
     - |
-      notify_telegram.py \
+      python notify_telegram.py \
         --junit-dir ./artifacts \
         --telegram-token "$TELEGRAM_BOT_TOKEN" \
         --telegram-chat "$TELEGRAM_CHAT_ID" \
         --pipeline-url "$CI_PIPELINE_URL" \
-        --env "$CI_COMMIT_BRANCH"
+        --env "$CI_COMMIT_BRANCH_NAME"
 ```
 
-### В GitHub Actions
+**GitHub Actions**
 
 ```yaml
-- name: Send Telegram notification
+- name: Уведомление в Telegram
   run: |
     python notify_telegram.py \
       --junit-dir ./test-results \
@@ -69,92 +77,104 @@ notify:autotest:
       --env "${{ github.ref_name }}"
 ```
 
-## 📝 Arguments
+## Параметры командной строки
 
-| Argument | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `--junit-dir` | no | `.` | Directory containing JUnit XML reports |
-| `--pattern` | no | `*.xml` | Glob pattern to find XML files (e.g., `*report.xml`) |
-| `--telegram-token` | **yes** | — | Bot token from @BotFather |
-| `--telegram-chat` | **yes** | — | Chat ID (numeric, e.g., `-100123456789`) |
-| `--telegram-topic` | no | — | Topic ID for forum groups (optional) |
-| `--pipeline-url` | **yes** | — | Pipeline URL (GitLab CI, GitHub Actions, etc.) |
-| `--env` | no | `unknown` | Environment name (DEV, Staging, Production, etc.) |
-| `--dry-run` | no | — | Print message without sending |
+| Параметр | Обязательный | По умолчанию | Что делает |
+|----------|--------------|--------------|------------|
+| `--junit-dir` | нет | `.` | Папка с JUnit XML файлами |
+| `--pattern` | нет | `*.xml` | Шаблон для поиска файлов (например, `*report.xml`) |
+| `--telegram-token` | **да** | — | Токен бота от @BotFather |
+| `--telegram-chat` | **да** | — | ID чата (число, например `-100123456789`) |
+| `--telegram-topic` | нет | — | ID топика для форум-групп |
+| `--pipeline-url` | **да** | — | Ссылка на пайплайн/ран |
+| `--env` | нет | `unknown` | Название окружения (DEV, staging, prod) |
+| `--dry-run` | нет | — | Просто показать, что отправит, без отправки |
 
-## 🔍 How it works
+## Как это работает
 
-1. Ищет все XML-файлы в указанной директории (рекурсивно) по паттерну `--pattern`
-2. Парсит каждый файл как JUnit XML, подсчитывает тесты:
-   - `total` = количество `<testcase>`
-   - `passed` = `total - failures - skipped`
-   - `failures` = тесты с `<failure>` или `<error>`
-   - `skipped` = тесты с `<skipped>`
-3. Агрегирует статистику по всем файлам
-4. Формирует сообщение в Markdown-разметке
+1. Скрипт рекурсивно ищет XML-файлы по указанной папке
+2. Каждый файл парсится как JUnit отчёт:
+   - считает все `<testcase>` — это общее количество тестов
+   - находит `<failure>` или `<error>` — проваленные
+   - находит `<skipped>` — пропущенные
+   - успешные = общее - проваленные - пропущенные
+3. Суммирует статистику по всем файлам
+4. Формирует сообщение в Markdown
 5. Отправляет в Telegram через Bot API
 
-## 📊 Message format
+Сообщение выглядит примерно так:
 
 ```
-❌ *Autotest: Production*
+❌ *Tests: Production*
 
 Всего: 55
 ✅ Успешно: 2
 ❌ С ошибкой: 53
 
-*Провальные тесты:*
-• "SuiteName::Test case name"
-• "AnotherSuite::Another test"
+*Тесты с ошибками:*
+• "LoginTest::test_valid_credentials"
+• "CheckoutTest::test_payment_failed"
   ... и encore 41
 
 🔗 [Pipeline](https://ci.example.com/pipeline/123)
-
 ```
 
-## 🛠️ Development
+## Docker
+
+Сборка образа:
 
 ```bash
-# Build Docker image
 docker build -t autotest-notifier:latest .
-
-# Push to registry (requires auth)
-docker push docker.io/yourusername/autotest-notifier:latest
 ```
 
-Dockerfile копирует `notify_telegram.py` и устанавливает `requests`. Запуск через `python notify_telegram.py`.
+Запуск в контейнере:
 
-## 📋 Requirements
-
-- Python 3.9+
-- `requests` library
-
-## 🤖 Telegram Bot setup
-
-1. Открой @BotFather в Telegram
-2. `/newbot` → создай бота, получи токен
-3. Добавь бота в чат/группу
-4. Получи Chat ID:
-   - Добавь бота в чат
-   - Отправь любое сообщение
-   - Запроси updates: `curl "https://api.telegram.org/bot<TOKEN>/getUpdates"`
-   - Найди `"chat":{"id":-100...}` в ответе
-5. Для топиков (forum groups): получи `message_thread_id` из updates
-
-## 📁 Repository structure
-
-```
-autotest-notifier/
-├── notify_telegram.py   # Main script - all logic here
-├── Dockerfile           # Container definition (python:3.11-alpine)
-├── README.md            # This file
-└── .gitignore          # Git ignore file
+```bash
+docker run --rm \
+  -v $(pwd)/artifacts:/app/artifacts \
+  -e TELEGRAM_BOT_TOKEN="токен" \
+  autotest-notifier:latest \
+  --junit-dir /app/artifacts \
+  --telegram-token "$TELEGRAM_BOT_TOKEN" \
+  --telegram-chat "$TELEGRAM_CHAT_ID" \
+  --pipeline-url "https://ci.example.com/pipeline/123" \
+  --env "Production"
 ```
 
-## 🔗 Contributing
+## Настройка бота в Telegram
 
-Feel free to open issues and pull requests! This is an open-source project.
+1. Напишите @BotFather, создайте нового бота через `/newbot`, получите токен
+2. Добавьте бота в чат/группу, где будут приходить уведомления
+3. Получите ID чата:
+   - Напишите боту в чат любое сообщение
+   - Запросите обновления: `curl "https://api.telegram.org/botВАШ_ТОКЕН/getUpdates"`
+   - В ответе найдите `"chat":{"id":-100...}` — это и есть ID
+4. Для топиков в форум-группах: получите `message_thread_id` из тех же обновлений
 
-## 📄 License
+## Что нужно знать
 
-MIT License - feel free to use in your projects.
+- **Формат файлов:** Работает именно с **JUnit XML** (expects `<testcase>`, `<failure>`, `<skipped>` теги).
+- **Парсинг:** Использует стандартный модуль `xml.etree.ElementTree`, поэтому зависимости минимальны — только `requests` для Telegram API.
+- **Названия тестов:** В провальных собирает `classname::name`, чтобы легко найти тест в коде.
+- **Ошибки парсинга:** Файлы, которые не удалось распарсить, просто пропускаются с предупреждением в stderr.
+- **Куда жаловаться:** Если что-то сломалось — сначала проверьте, что XML-файлы валидные и содержат теги `<testcase>`.
+
+## Для разработки
+
+Изменяйте `notify_telegram.py` как нужно, потом пересоберите Docker-образ и залейте его в свой registry.
+
+```bash
+docker build -t registry.example.com/yourname/autotest-notifier:latest .
+docker push registry.example.com/yourname/autotest-notifier:latest
+```
+
+Тестировать изменения можно через `--dry-run`, это безопасно.
+
+## Требования
+
+- Python 3.9 или новее
+- Библиотека `requests`
+
+## Лицензия
+
+MIT — используйте где угодно, что угодно. Приятного использования!

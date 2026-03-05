@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Telegram notifier for autotest results (JUnit XML aggregation)
+Telegram notifier for test results (JUnit XML aggregation)
 
 Sends formatted summary to Telegram chat after test pipeline completion.
 """
@@ -107,7 +107,7 @@ def format_message(aggregated: Dict[str, any], environment: str, pipeline_url: s
     status_icon = "✅" if failed == 0 else "❌"
 
     lines = [
-        f"{status_icon} *Autotest: {environment}*",
+        f"{status_icon} *Tests: {environment}*",
         "",
         f"Всего: {total}",
         f"✅ Успешно: {passed}",
@@ -118,7 +118,7 @@ def format_message(aggregated: Dict[str, any], environment: str, pipeline_url: s
     lines.append("")
 
     if failed > 0:
-        lines.append("*Провальные тесты:*")
+        lines.append("*Тесты с ошибками:*")
         failed_list = aggregated["total_failed_tests"][:10]
         for ft in failed_list:
             lines.append(ft)
@@ -129,9 +129,10 @@ def format_message(aggregated: Dict[str, any], environment: str, pipeline_url: s
 
     lines.append(f"🔗 [Pipeline]({pipeline_url})")
     lines.append("")
-    lines.append("#autotests")
+    lines.append("#tests")
 
     return "\n".join(lines)
+
 
 def send_telegram_message(
     token: str,
@@ -163,21 +164,21 @@ def send_telegram_message(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Send autotest summary from JUnit XML reports to Telegram chat. "
+        description="Send test summary from JUnit XML reports to Telegram chat. "
                     "Aggregates statistics from all found XML files and sends formatted notification.",
         epilog="""
 Examples:
   # Dry-run to see what would be sent
   %(prog)s --junit-dir ./artifacts --telegram-token "$TELEGRAM_BOT_TOKEN" \\
            --telegram-chat "$TELEGRAM_CHAT_ID" --pipeline-url "$CI_PIPELINE_URL" \\
-           --env "Deploy in DEV" --dry-run
+           --env "Development" --dry-run
 
   # Send actual notification
   %(prog)s --junit-dir . --telegram-token "123:ABC" --telegram-chat "-100123456" \\
-           --pipeline-url "https://gitlab.example.com/pipeline/123" --env "Pre-prod"
+           --pipeline-url "https://gitlab.example.com/pipeline/123" --env "Production"
 
   # Find only specific report files
-  %(prog)s --junit-dir . --pattern "*report.xml" --env "Nightly"
+  %(prog)s --junit-dir . --pattern "*report.xml" --env "Staging"
         """,
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -209,12 +210,12 @@ Examples:
     parser.add_argument(
         '--pipeline-url',
         required=True,
-        help='Pipeline URL (GitLab CI pipeline link)'
+        help='Pipeline URL (CI/CD pipeline link)'
     )
     parser.add_argument(
         '--env',
         default='unknown',
-        help='Environment name (Deploy in DEV, Pre-prod, Post-prod, Nightly DEV, etc.)'
+        help='Environment name (Development, Staging, Production, etc.)'
     )
     parser.add_argument(
         '--dry-run',
