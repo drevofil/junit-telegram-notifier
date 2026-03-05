@@ -38,3 +38,5 @@ Thumbs.db
 artifacts/
 test-results/
 *.log
+*.xml
+push
